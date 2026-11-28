@@ -318,6 +318,23 @@ static int g_ww = 480, g_wh = 360;
 static float g_mx = -1, g_my = -1, g_wheel;
 static int g_mdown, g_mpressed, g_mreleased, g_anim;
 static int g_rpressed;    // the right button went down this frame
+// Events queue up while a frame is slow. A frame records only whether a key or
+// button went down, so a second press is held for the next frame, and the
+// modifiers are the ones in force when this frame's press was made.
+static SDL_Event g_held;
+static int g_has_held;
+static int g_frame_input;          // this frame already has a key or button press
+// Hit tests use the rects of the frame before, so a held press waits until one
+// frame without input has drawn what the previous press changed.
+static int g_settle;
+static SDL_Keymod g_ev_mod, g_frame_mod;
+
+// does e have to wait for the next frame?
+static int must_wait(const SDL_Event* e) {
+    if (e->type == SDL_EVENT_KEY_DOWN) return g_frame_input || g_mreleased;
+    if (e->type == SDL_EVENT_MOUSE_BUTTON_DOWN) return g_frame_input || g_mreleased || g_rpressed;
+    return 0;
+}
 static int g_keys[512];
 static double g_t0;
 
@@ -343,7 +360,7 @@ static char g_typed[1024];
 static size_t g_ntyped;
 const char* mdk_typed(void) { return g_typed; }
 int64_t mdk_mods(void) {  // 1 ctrl (or cmd), 2 shift, 4 alt
-    SDL_Keymod m = SDL_GetModState();
+    SDL_Keymod m = g_frame_input ? g_frame_mod : g_ev_mod;
     return ((m & (SDL_KMOD_CTRL | SDL_KMOD_GUI)) ? 1 : 0) | ((m & SDL_KMOD_SHIFT) ? 2 : 0) | ((m & SDL_KMOD_ALT) ? 4 : 0);
 }
 static char* g_clipbuf;
@@ -810,7 +827,7 @@ int main(int argc, char** argv) {
     int cpu_n = 0;
     while (running) {
         SDL_Event e;
-        if (g_fake_mod && frames > g_fake_mod_frame) { g_fake_mod = 0; SDL_SetModState(0); }  // a scripted chord lasts one frame
+        if (g_fake_mod && frames > g_fake_mod_frame) { g_fake_mod = 0; g_ev_mod = 0; SDL_SetModState(0); }  // a scripted chord lasts one frame
         if (frames >= 1) feed_actions();
         if (g_want_shot) dirty = 1;
         // Idle: a release build sleeps until an event (no wake-ups at all);
@@ -820,15 +837,20 @@ int main(int argc, char** argv) {
 #else
         int idle_ms = 200;
 #endif
-        int timeout = (dirty || g_anim || shot_path || bench_frames || g_act_i < g_nacts) ? 0 : idle_ms;
+        int timeout = (g_has_held || dirty || g_anim || shot_path || bench_frames || g_act_i < g_nacts) ? 0 : idle_ms;
         int anim = g_anim || shot_path != NULL;  /* a screenshot run renders every frame */
         g_anim = 0;
-        int got = timeout ? SDL_WaitEventTimeout(&e, timeout) : SDL_PollEvent(&e);  /* -1 = wait forever */
+        int got;
+        if (g_settle) { g_settle = 0; got = 0; dirty = 1; }
+        else if (g_has_held) { e = g_held; g_has_held = 0; got = 1; }
+        else got = timeout ? SDL_WaitEventTimeout(&e, timeout) : SDL_PollEvent(&e);  /* -1 = wait forever */
         while (got) {
+            if (must_wait(&e)) { g_held = e; g_has_held = 1; break; }
             switch (e.type) {
             case SDL_EVENT_QUIT: running = 0; break;
             case SDL_EVENT_MOUSE_MOTION: g_mx = e.motion.x; g_my = e.motion.y; break;
-            case SDL_EVENT_MOUSE_BUTTON_DOWN: if (e.button.button == 1) { g_mdown = 1; g_mpressed = 1; g_mx = e.button.x; g_my = e.button.y; g_px = g_mx; g_py = g_my; }
+            case SDL_EVENT_MOUSE_BUTTON_DOWN: g_frame_input = 1; g_frame_mod = g_ev_mod;
+                if (e.button.button == 1) { g_mdown = 1; g_mpressed = 1; g_mx = e.button.x; g_my = e.button.y; g_px = g_mx; g_py = g_my; }
                 else if (e.button.button == 3) { g_rpressed = 1; g_mx = e.button.x; g_my = e.button.y; }
                 break;
             case SDL_EVENT_MOUSE_BUTTON_UP: if (e.button.button == 1) { g_mdown = 0; g_mreleased = 1; } break;
@@ -838,8 +860,14 @@ int main(int argc, char** argv) {
                 if (g_ntyped + n < sizeof g_typed) { memcpy(g_typed + g_ntyped, e.text.text, n); g_ntyped += n; g_typed[g_ntyped] = 0; }
                 break;
             }
-            case SDL_EVENT_KEY_DOWN: if (e.key.scancode < 512) g_keys[e.key.scancode] = 1;
+            case SDL_EVENT_KEY_DOWN:
+                if (e.key.scancode < 512) g_keys[e.key.scancode] = 1;
+                g_ev_mod = e.key.mod;
+                // a modifier by itself is not a press: its partner shares its frame
+                if (e.key.scancode < SDL_SCANCODE_LCTRL || e.key.scancode > SDL_SCANCODE_RGUI) { g_frame_input = 1; g_frame_mod = e.key.mod; }
                 break;
+            case SDL_EVENT_KEY_UP: g_ev_mod = e.key.mod; break;
+            case SDL_EVENT_WINDOW_FOCUS_GAINED: g_ev_mod = SDL_GetModState(); break;
             case SDL_EVENT_WINDOW_RESIZED: break;
             }
             if (debug_events) fprintf(stderr, "mdk: event 0x%x\n", e.type);  // MDK_DEBUG_EVENTS=1
@@ -880,7 +908,12 @@ int main(int argc, char** argv) {
         double c1 = (double)SDL_GetTicksNS();
         cpu_acc += (c1 - c0) / 1e6; cpu_n++;
         if (frames == 0 && stats) fprintf(stderr, "mdk: first frame %.1f ms after start, %d instances\n", (c1 - t_start) / 1e6, g_ninst);
+        // The view handles input while it builds the tree, so what it drew
+        // before that point is stale: render once more, without the input.
+        if (g_mreleased || g_rpressed || g_ntyped || g_wheel != 0 || memchr(g_keys, 1, sizeof g_keys) || g_frame_input) dirty = 1;
         g_mpressed = g_mreleased = g_rpressed = 0; g_wheel = 0;
+        g_frame_input = 0;
+        if (g_has_held && dirty) g_settle = 1;
         memset(g_keys, 0, sizeof g_keys);
         g_ntyped = 0; g_typed[0] = 0;
         if (g_cursor_want != g_cursor_have) {
