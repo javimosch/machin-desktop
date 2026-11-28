@@ -1,0 +1,179 @@
+// framework/selection.src — the text-editing rules, with no window or input
+// calls, so test/selection_test.src can run them under `machin test`.
+//
+// A field has a caret and an anchor, both byte offsets on UTF-8 boundaries.
+// The text between them is selected; nothing is when they are equal.
+
+func is_cont(b) { return (b & 0xC0) == 0x80 }
+
+func prev_cp(bs, i) {
+    if i <= 0 { return 0 }
+    j := i - 1
+    while j > 0 && is_cont(byte_at(bs, j)) { j = j - 1 }
+    return j
+}
+
+func next_cp(bs, i, n) {
+    if i >= n { return n }
+    j := i + 1
+    while j < n && is_cont(byte_at(bs, j)) { j = j + 1 }
+    return j
+}
+
+func line_start(bs, i) {
+    j := i
+    while j > 0 && byte_at(bs, j - 1) != 10 { j = j - 1 }
+    return j
+}
+
+func line_end(bs, i, n) {
+    j := i
+    while j < n && byte_at(bs, j) != 10 { j = j + 1 }
+    return j
+}
+
+// keep an offset on a code-point boundary
+func snap(bs, i, n) {
+    j := i
+    if j > n { j = n }
+    if j < 0 { j = 0 }
+    while j > 0 && j < n && is_cont(byte_at(bs, j)) { j = j - 1 }
+    return j
+}
+
+func sel_lo(caret, anchor) { if caret < anchor { return caret }  return anchor }
+func sel_hi(caret, anchor) { if caret > anchor { return caret }  return anchor }
+func sel_text(v, caret, anchor) { return substr(v, sel_lo(caret, anchor), sel_hi(caret, anchor)) }
+
+// put t where the selection is (at the caret when nothing is selected)
+func sel_replace(v, caret, anchor, t) (nv, at_) {
+    lo := sel_lo(caret, anchor)
+    nv = substr(v, 0, lo) + t + substr(v, sel_hi(caret, anchor), len(v))
+    at_ = lo + len(t)
+}
+
+// move_caret: where one movement key takes the caret. Shift keeps the anchor;
+// without it the selection ends, and Left / Right first collapse to its edge.
+func move_caret(bs, n, caret, anchor, to, extend) (c, a) {
+    c = to
+    a = anchor
+    if !extend { a = to }
+}
+
+// the offset one line up or down from caret, same byte column where it can
+func line_up(bs, caret) {
+    ls := line_start(bs, caret)
+    if ls == 0 { return caret }
+    pls := line_start(bs, ls - 1)
+    to := pls + (caret - ls)
+    if to > ls - 1 { return ls - 1 }
+    return snap(bs, to, ls - 1)
+}
+
+func line_down(bs, caret, n) {
+    ls := line_start(bs, caret)
+    le := line_end(bs, caret, n)
+    if le >= n { return caret }
+    nle := line_end(bs, le + 1, n)
+    to := le + 1 + (caret - ls)
+    if to > nle { to = nle }
+    return snap(bs, to, n)
+}
+
+type Keys struct {
+    typed string       // text composed this frame
+    paste string       // clipboard, when Ctrl+V went down
+    paste_down bool
+    copy_down bool
+    cut_down bool
+    all_down bool
+    ctrl bool
+    shift bool
+    back bool
+    del bool
+    left bool
+    right bool
+    up bool
+    down bool
+    home bool
+    end_key bool
+    ret bool
+    tab bool
+}
+
+// apply_keys runs one frame of typing and editing keys. `clip` is what to put
+// on the clipboard ("" for nothing: copying an empty selection leaves it alone).
+func apply_keys(v, caret, anchor, k, multiline) (nv, c, a, clip) {
+    nv = v
+    c = caret
+    a = anchor
+    clip = ""
+    if k.all_down {
+        a = 0
+        c = len(nv)
+    }
+    if (k.copy_down || k.cut_down) && c != a { clip = sel_text(nv, c, a) }
+    if k.cut_down && c != a {
+        nv, c = sel_replace(nv, c, a, "")
+        a = c
+    }
+    t := k.typed
+    if k.paste_down {
+        t = replace(k.paste, "\r", "")
+        if !multiline { t = replace(t, "\n", " ") }
+    }
+    if multiline && k.ret { t = t + "\n" }
+    if multiline && k.tab { t = t + "    " }
+    if t != "" {
+        nv, c = sel_replace(nv, c, a, t)
+        a = c
+    }
+    bs := bytes(nv)
+    n := len(nv)
+    if (k.back || k.del) && c != a {
+        nv, c = sel_replace(nv, c, a, "")
+        a = c
+        bs = bytes(nv)
+        n = len(nv)
+    } else if k.back && c > 0 {
+        p := prev_cp(bs, c)
+        if k.ctrl {
+            p = c
+            while p > 0 && byte_at(bs, p - 1) == 32 { p = p - 1 }
+            while p > 0 && byte_at(bs, p - 1) != 32 && byte_at(bs, p - 1) != 10 { p = p - 1 }
+        }
+        nv = substr(nv, 0, p) + substr(nv, c, n)
+        c = p
+        a = p
+        bs = bytes(nv)
+        n = len(nv)
+    } else if k.del && c < n {
+        q := next_cp(bs, c, n)
+        nv = substr(nv, 0, c) + substr(nv, q, n)
+        a = c
+        bs = bytes(nv)
+        n = len(nv)
+    }
+    if k.left {
+        to := prev_cp(bs, c)
+        if !k.shift && c != a { to = sel_lo(c, a) }
+        c, a = move_caret(bs, n, c, a, to, k.shift)
+    }
+    if k.right {
+        to := next_cp(bs, c, n)
+        if !k.shift && c != a { to = sel_hi(c, a) }
+        c, a = move_caret(bs, n, c, a, to, k.shift)
+    }
+    if k.home {
+        to := 0
+        if multiline && !k.ctrl { to = line_start(bs, c) }
+        c, a = move_caret(bs, n, c, a, to, k.shift)
+    }
+    if k.end_key {
+        to := n
+        if multiline && !k.ctrl { to = line_end(bs, c, n) }
+        c, a = move_caret(bs, n, c, a, to, k.shift)
+    }
+    if multiline && k.up { c, a = move_caret(bs, n, c, a, line_up(bs, c), k.shift) }
+    if multiline && k.down { c, a = move_caret(bs, n, c, a, line_down(bs, c, n), k.shift) }
+}
