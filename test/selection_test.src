@@ -1,0 +1,64 @@
+// Run:  machin test framework/selection.src test/selection_test.src
+
+func none() {
+    return Keys{typed: "", paste: "", paste_down: false, copy_down: false, cut_down: false, all_down: false,
+        ctrl: false, shift: false, back: false, del: false, left: false, right: false, up: false, down: false,
+        home: false, end_key: false, ret: false, tab: false}
+}
+
+// "v|caret|anchor|clip"
+func run(v, c, a, k, multi) {
+    nv, nc, na, clip := apply_keys(v, c, a, k, multi)
+    return nv + "|" + str(nc) + "|" + str(na) + "|" + clip
+}
+
+func main() {
+    k := none()  k.shift = true  k.right = true
+    assert_eq_str(run("hello", 0, 0, k, false), "hello|1|0|", "shift+right extends")
+    k = none()  k.shift = true  k.left = true
+    assert_eq_str(run("hello", 5, 5, k, false), "hello|4|5|", "shift+left extends backwards")
+    k = none()  k.shift = true  k.end_key = true
+    assert_eq_str(run("hello", 2, 2, k, false), "hello|5|2|", "shift+end")
+    k = none()  k.shift = true  k.home = true
+    assert_eq_str(run("hello", 2, 4, k, false), "hello|0|4|", "shift+home keeps the anchor")
+    k = none()  k.left = true
+    assert_eq_str(run("hello", 4, 1, k, false), "hello|1|1|", "left collapses to the start")
+    k = none()  k.right = true
+    assert_eq_str(run("hello", 1, 4, k, false), "hello|4|4|", "right collapses to the end")
+    k = none()  k.all_down = true
+    assert_eq_str(run("hello", 2, 2, k, false), "hello|5|0|", "select all")
+    k = none()  k.typed = "XY"
+    assert_eq_str(run("hello", 4, 1, k, false), "hXYo|3|3|", "typing replaces the selection")
+    k = none()  k.back = true
+    assert_eq_str(run("hello", 1, 4, k, false), "ho|1|1|", "backspace deletes only the selection")
+    k = none()  k.del = true
+    assert_eq_str(run("hello", 4, 1, k, false), "ho|1|1|", "delete deletes only the selection")
+    k = none()  k.back = true
+    assert_eq_str(run("hello", 3, 3, k, false), "helo|2|2|", "backspace without selection")
+    k = none()  k.back = true  k.ctrl = true
+    assert_eq_str(run("one two", 7, 7, k, false), "one |4|4|", "ctrl+backspace deletes a word")
+    k = none()  k.copy_down = true
+    assert_eq_str(run("hello", 4, 1, k, false), "hello|4|1|ell", "copy keeps text and selection")
+    assert_eq_str(run("hello", 2, 2, k, false), "hello|2|2|", "copy with nothing selected leaves the clipboard")
+    k = none()  k.cut_down = true
+    assert_eq_str(run("hello", 1, 4, k, false), "ho|1|1|ell", "cut")
+    assert_eq_str(run("hello", 2, 2, k, false), "hello|2|2|", "cut with nothing selected does nothing")
+    k = none()  k.paste_down = true  k.paste = "a\r\nb"
+    assert_eq_str(run("hello", 1, 4, k, false), "ha bo|4|4|", "single-line paste over a selection")
+    assert_eq_str(run("hello", 1, 4, k, true), "ha\nbo|4|4|", "multi-line paste keeps the break")
+    // UTF-8: é is two bytes
+    k = none()  k.shift = true  k.right = true
+    assert_eq_str(run("héllo", 1, 1, k, false), "héllo|3|1|", "selection moves by character")
+    k = none()  k.del = true
+    assert_eq_str(run("héllo", 3, 1, k, false), "hllo|1|1|", "delete a selected accented letter")
+    // lines
+    k = none()  k.shift = true  k.down = true
+    assert_eq_str(run("abcd\nefgh", 2, 2, k, true), "abcd\nefgh|7|2|", "shift+down keeps the column")
+    k = none()  k.shift = true  k.up = true
+    assert_eq_str(run("abcd\nefgh", 7, 7, k, true), "abcd\nefgh|2|7|", "shift+up")
+    k = none()  k.down = true
+    assert_eq_str(run("abcd\nef", 4, 4, k, true), "abcd\nef|7|7|", "down stops at a shorter line's end")
+    k = none()  k.home = true  k.shift = true
+    assert_eq_str(run("abcd\nefgh", 8, 8, k, true), "abcd\nefgh|5|8|", "shift+home is per line")
+    test_summary()
+}

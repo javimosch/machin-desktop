@@ -42,7 +42,7 @@ convert /tmp/t.ppm /tmp/t.png                 # look at the PNG before claiming 
 - Modifiers apply to the last element: call them right after the element (or right after end() for a container).
 - To verify without a human: ./mdk shot <app> out.ppm --click X Y, then convert out.ppm out.png and look at it.
 - State strings are per-frame copies: v := state_str(k, "") then set_str(k, v) is safe; keep long-lived text in the store, not in MFL globals.
-- Text editing has no selection yet (ctrl+a moves the caret to the end; ctrl+Backspace deletes a word). text_area does not soft-wrap.
+- Text fields select by drag, Shift+click and Shift+movement keys; Ctrl+A/C/X/V act on the selection (ctrl+Backspace deletes a word; no double-click word selection yet). An app that writes "<key>:caret" ends the selection. text_area does not soft-wrap.
 - Coordinates for --click are window pixels at scale 1: if you read a downscaled screenshot, scale back up before clicking.
 - grow(f) children split the free space with a zero basis (CSS flex: 1); fixed siblings keep their size.
 

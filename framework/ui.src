@@ -125,6 +125,7 @@ var C_SURFACE2 = 0x2A2A33FF
 var C_INPUT = 0x111115FF
 var C_CODE = 0x0E0E12FF
 var C_DANGER = 0xE5484DFF
+var C_SELECTION = 0x6E56CF66
 
 // SDL scancodes
 var K_A = 4
@@ -132,6 +133,7 @@ var K_C = 6
 var K_N = 17
 var K_S = 22
 var K_V = 25
+var K_X = 27
 var K_RETURN = 40
 var K_ESCAPE = 41
 var K_BACKSPACE = 42

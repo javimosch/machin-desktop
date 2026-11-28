@@ -80,7 +80,8 @@ https://javimosch.github.io/machin-desktop/api/llms.txt
 - machin typechecks reachably — an error in a function `view()` never calls won't fail
   the build.
 - Alpha `00` is invisible: `bg(0x6E56CF00)` draws nothing.
-- Text input exists (`text_field`, `text_area`) but no selection yet, and `text_area`
+- `text_field` and `text_area` select by drag, Shift+click and Shift+movement keys, with
+  Ctrl+A / C / X / V (no double-click word selection yet). `text_area`
   doesn't soft-wrap. Long content: `scroll_view(key)` or `vlist`.
 - `state_str` returns a per-frame copy; `set_str(k, state_str(k, ""))` is safe.
 - Script input for verification: `./mdk shot app out.ppm --click X Y --type "text" --key Return
