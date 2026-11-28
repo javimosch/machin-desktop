@@ -339,6 +339,11 @@
           "summary": "pointer is over element i (last frame's layout)"
         },
         {
+          "name": "right_clicked",
+          "sig": "right_clicked(i int) -> bool",
+          "summary": "the right button went down on i this frame: open a context menu (mouse position: mdk_mouse_x/y)"
+        },
+        {
           "name": "pressed",
           "sig": "pressed(i int) -> bool",
           "summary": "button held after a press that started on i"

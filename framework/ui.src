@@ -38,6 +38,7 @@ extern "mdk" {
     fn mdk_press_x() f32
     fn mdk_press_y() f32
     fn mdk_mouse_down() int
+    fn mdk_right_pressed() int
     fn mdk_mouse_released() int
     fn mdk_wheel() f32
     fn mdk_time() f64
@@ -342,6 +343,11 @@ func pressed(i) { return mdk_mouse_down() != 0 && prev_rect_has(i, mdk_press_x()
 
 func clicked(i) {
     return mdk_mouse_released() != 0 && hovered(i) && prev_rect_has(i, mdk_press_x(), mdk_press_y())
+}
+
+// the right button went down on element i this frame (open a context menu here)
+func right_clicked(i) {
+    return mdk_right_pressed() != 0 && hovered(i)
 }
 
 // ---- widgets ----
