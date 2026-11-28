@@ -404,6 +404,21 @@
       "category": "window",
       "fns": [
         {
+          "name": "guard_close",
+          "sig": "guard_close(on bool)",
+          "summary": "closing the window (or SIGTERM) no longer quits: close_asked() turns true instead"
+        },
+        {
+          "name": "close_asked",
+          "sig": "close_asked() -> bool",
+          "summary": "a guarded window was asked to close: show your unsaved-changes question"
+        },
+        {
+          "name": "close_answer",
+          "sig": "close_answer(quit bool)",
+          "summary": "answer a close request: true quits, false keeps the window open"
+        },
+        {
           "name": "window_title",
           "sig": "window_title(s string)",
           "summary": "set the window title (no-op when unchanged)"

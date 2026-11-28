@@ -353,6 +353,11 @@ int64_t mdk_mouse_released(void) { return g_mreleased; }
 int64_t mdk_key_pressed(int64_t sc) { return (sc >= 0 && sc < 512) ? g_keys[sc] : 0; }
 double mdk_time(void) { return (double)SDL_GetTicksNS() / 1e9 - g_t0; }
 void mdk_animate(void) { g_anim = 1; }
+// An app may hold a close request (window button, SIGTERM) and decide itself.
+static int g_guard, g_quit_asked, g_quit_now;
+void mdk_guard_close(int64_t on) { g_guard = (int)on; }
+int64_t mdk_close_asked(void) { return g_quit_asked; }
+void mdk_close_answer(int64_t quit) { g_quit_asked = 0; if (quit) g_quit_now = 1; g_anim = 1; }
 
 // Text typed this frame (UTF-8, IME-composed by SDL), modifier state,
 // clipboard, the pointer's shape, and the window's title/size.
@@ -847,7 +852,7 @@ int main(int argc, char** argv) {
         while (got) {
             if (must_wait(&e)) { g_held = e; g_has_held = 1; break; }
             switch (e.type) {
-            case SDL_EVENT_QUIT: running = 0; break;
+            case SDL_EVENT_QUIT: if (g_guard) g_quit_asked = 1; else running = 0; break;
             case SDL_EVENT_MOUSE_MOTION: g_mx = e.motion.x; g_my = e.motion.y; break;
             case SDL_EVENT_MOUSE_BUTTON_DOWN: g_frame_input = 1; g_frame_mod = g_ev_mod;
                 if (e.button.button == 1) { g_mdown = 1; g_mpressed = 1; g_mx = e.button.x; g_my = e.button.y; g_px = g_mx; g_py = g_my; }
@@ -888,6 +893,7 @@ int main(int argc, char** argv) {
             if (before != g_err[0]) dirty = 1;
         }
 #endif
+        if (g_quit_now) break;
         if (!dirty && !anim) continue;
         dirty = 0;
         int lw, lh, fbw, fbh;

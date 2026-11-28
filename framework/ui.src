@@ -43,6 +43,9 @@ extern "mdk" {
     fn mdk_wheel() f32
     fn mdk_time() f64
     fn mdk_animate()
+    fn mdk_guard_close(int)
+    fn mdk_close_asked() int
+    fn mdk_close_answer(int)
     fn mdk_el_buf() int
     fn mdk_prev_buf() int
     fn mdk_prev_n() int
@@ -474,6 +477,19 @@ func frame_no() { return mdk_frame_no() }
 func animate() { mdk_animate() }
 
 // ---- window ----
+// guard_close(true): closing the window no longer quits. close_asked() then
+// turns true and the app answers with close_answer(true) to quit, or false.
+func guard_close(on) {
+    v := 0
+    if on { v = 1 }
+    mdk_guard_close(v)
+}
+func close_asked() { return mdk_close_asked() != 0 }
+func close_answer(quit) {
+    v := 0
+    if quit { v = 1 }
+    mdk_close_answer(v)
+}
 func window_title(s) { mdk_set_title(s) }
 // pointer shape for this frame: CURSOR_DEFAULT, CURSOR_TEXT, CURSOR_POINTER
 func cursor(kind) { mdk_cursor(kind) }

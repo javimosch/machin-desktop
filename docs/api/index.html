@@ -128,6 +128,9 @@
 </table>
 <h3 id="window">window</h3>
 <table><tr><th>signature</th><th>what it does</th></tr>
+<tr><td><code>guard_close(on bool)</code></td><td>closing the window (or SIGTERM) no longer quits: close_asked() turns true instead</td></tr>
+<tr><td><code>close_asked() -&gt; bool</code></td><td>a guarded window was asked to close: show your unsaved-changes question</td></tr>
+<tr><td><code>close_answer(quit bool)</code></td><td>answer a close request: true quits, false keeps the window open</td></tr>
 <tr><td><code>window_title(s string)</code></td><td>set the window title (no-op when unchanged)</td></tr>
 <tr><td><code>cursor(CURSOR_DEFAULT|CURSOR_TEXT|CURSOR_POINTER)</code></td><td>pointer shape for this frame (buttons and fields set it on hover)</td></tr>
 </table>
