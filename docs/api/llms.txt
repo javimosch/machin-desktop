@@ -86,6 +86,7 @@ Generated from framework/guide.json (same data as `./mdk guide`).
 ### input & time
 
 - `hovered(i int) -> bool` — pointer is over element i (last frame's layout)
+- `right_clicked(i int) -> bool` — the right button went down on i this frame: open a context menu (mouse position: mdk_mouse_x/y)
 - `pressed(i int) -> bool` — button held after a press that started on i
 - `clicked(i int) -> bool` — released this frame on i after pressing on i
 - `frame_no() -> int` — frames drawn since start

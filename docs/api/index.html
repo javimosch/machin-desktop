@@ -111,6 +111,7 @@
 <h3 id="input-time">input &amp; time</h3>
 <table><tr><th>signature</th><th>what it does</th></tr>
 <tr><td><code>hovered(i int) -&gt; bool</code></td><td>pointer is over element i (last frame&#x27;s layout)</td></tr>
+<tr><td><code>right_clicked(i int) -&gt; bool</code></td><td>the right button went down on i this frame: open a context menu (mouse position: mdk_mouse_x/y)</td></tr>
 <tr><td><code>pressed(i int) -&gt; bool</code></td><td>button held after a press that started on i</td></tr>
 <tr><td><code>clicked(i int) -&gt; bool</code></td><td>released this frame on i after pressing on i</td></tr>
 <tr><td><code>frame_no() -&gt; int</code></td><td>frames drawn since start</td></tr>

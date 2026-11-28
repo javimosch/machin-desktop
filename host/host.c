@@ -317,6 +317,7 @@ void mdk_shadow(float x, float y, float w, float h, int64_t rgba, float radius, 
 static int g_ww = 480, g_wh = 360;
 static float g_mx = -1, g_my = -1, g_wheel;
 static int g_mdown, g_mpressed, g_mreleased, g_anim;
+static int g_rpressed;    // the right button went down this frame
 static int g_keys[512];
 static double g_t0;
 
@@ -330,6 +331,7 @@ float mdk_press_x(void) { return g_px; }
 float mdk_press_y(void) { return g_py; }
 int64_t mdk_mouse_down(void) { return g_mdown; }
 int64_t mdk_mouse_pressed(void) { return g_mpressed; }
+int64_t mdk_right_pressed(void) { return g_rpressed; }
 int64_t mdk_mouse_released(void) { return g_mreleased; }
 int64_t mdk_key_pressed(int64_t sc) { return (sc >= 0 && sc < 512) ? g_keys[sc] : 0; }
 double mdk_time(void) { return (double)SDL_GetTicksNS() / 1e9 - g_t0; }
@@ -826,7 +828,9 @@ int main(int argc, char** argv) {
             switch (e.type) {
             case SDL_EVENT_QUIT: running = 0; break;
             case SDL_EVENT_MOUSE_MOTION: g_mx = e.motion.x; g_my = e.motion.y; break;
-            case SDL_EVENT_MOUSE_BUTTON_DOWN: if (e.button.button == 1) { g_mdown = 1; g_mpressed = 1; g_mx = e.button.x; g_my = e.button.y; g_px = g_mx; g_py = g_my; } break;
+            case SDL_EVENT_MOUSE_BUTTON_DOWN: if (e.button.button == 1) { g_mdown = 1; g_mpressed = 1; g_mx = e.button.x; g_my = e.button.y; g_px = g_mx; g_py = g_my; }
+                else if (e.button.button == 3) { g_rpressed = 1; g_mx = e.button.x; g_my = e.button.y; }
+                break;
             case SDL_EVENT_MOUSE_BUTTON_UP: if (e.button.button == 1) { g_mdown = 0; g_mreleased = 1; } break;
             case SDL_EVENT_MOUSE_WHEEL: g_wheel += e.wheel.y; break;
             case SDL_EVENT_TEXT_INPUT: {
@@ -876,7 +880,7 @@ int main(int argc, char** argv) {
         double c1 = (double)SDL_GetTicksNS();
         cpu_acc += (c1 - c0) / 1e6; cpu_n++;
         if (frames == 0 && stats) fprintf(stderr, "mdk: first frame %.1f ms after start, %d instances\n", (c1 - t_start) / 1e6, g_ninst);
-        g_mpressed = g_mreleased = 0; g_wheel = 0;
+        g_mpressed = g_mreleased = g_rpressed = 0; g_wheel = 0;
         memset(g_keys, 0, sizeof g_keys);
         g_ntyped = 0; g_typed[0] = 0;
         if (g_cursor_want != g_cursor_have) {
