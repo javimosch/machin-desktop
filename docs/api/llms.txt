@@ -103,6 +103,9 @@ Generated from framework/guide.json (same data as `./mdk guide`).
 
 ### window
 
+- `guard_close(on bool)` — closing the window (or SIGTERM) no longer quits: close_asked() turns true instead
+- `close_asked() -> bool` — a guarded window was asked to close: show your unsaved-changes question
+- `close_answer(quit bool)` — answer a close request: true quits, false keeps the window open
 - `window_title(s string)` — set the window title (no-op when unchanged)
 - `cursor(CURSOR_DEFAULT|CURSOR_TEXT|CURSOR_POINTER)` — pointer shape for this frame (buttons and fields set it on hover)
 
