@@ -152,7 +152,7 @@ cmd_build() {
     cc -O2 $CFLAGS_MFL -c "$c" -o "$BUILD/app.o"
     local xlibs; xlibs="$(extra_libs "$c")"
     # shellcheck disable=SC2086
-    cc -s "$BUILD/host.o" "$BUILD/app.o" "$SDL_LIB" $FT_LIBS $SYS_LIBS $xlibs -o "$out"
+    cc -s -rdynamic "$BUILD/host.o" "$BUILD/app.o" "$SDL_LIB" $FT_LIBS $SYS_LIBS $xlibs -o "$out"
     echo "mdk: built $out ($(du -h "$out" | cut -f1))" >&2
 }
 

@@ -538,6 +538,14 @@ static void gl_draw(int fbw, int fbh, uint32_t clear) {
 #define MDK_DEFAULT_TITLE "machin"
 #endif
 
+// ---- process args for the app's CLI hook -------------------------------
+// main() lives here in the host, so the MFL runtime's own argc/argv capture
+// never runs: args() inside an mdk app is empty. These two externs let the
+// framework reconstruct argv for the pre-SDL CLI dispatch (see cli.src).
+static int g_argc = 0; static char** g_argv = NULL;
+int64_t mdk_host_argc(void) { return g_argc; }
+const char* mdk_host_argv(int64_t i) { return (i >= 0 && i < g_argc) ? g_argv[i] : ""; }
+
 // ------------------------------------------------------------- app module
 typedef void (*frame_fn)(void);
 static frame_fn g_frame;
@@ -546,6 +554,16 @@ void mdk_clear(int64_t rgba) { g_clear = (uint32_t)rgba; }
 
 #ifdef MDK_STATIC
 void mfl_mdk_frame_0(void);
+// An app may export mdk_cli (MFL: `export func mdk_cli() int`) to handle
+// command-line verbs itself. Resolved through the dynamic symbol table —
+// absent in apps without one, so no weak-link guesswork. The release link
+// needs -rdynamic for this to see anything.
+typedef int64_t (*cli_fn)(void);
+static cli_fn find_cli(void) {
+    void* h = dlopen(NULL, RTLD_LAZY);
+    if (!h) return NULL;
+    return (cli_fn)dlsym(h, "mfl_mdk_cli_0");
+}
 static int load_app(const char* p) { (void)p; g_frame = mfl_mdk_frame_0; return 1; }
 static int app_changed(const char* p) { (void)p; return 0; }
 #else
@@ -761,6 +779,7 @@ static const char* find_font(void) {
 }
 
 int main(int argc, char** argv) {
+    g_argc = argc; g_argv = argv;
     const char* app = NULL; const char* title = getenv("MDK_TITLE") ? getenv("MDK_TITLE") : MDK_DEFAULT_TITLE;
     if (getenv("MDK_SIZE")) sscanf(getenv("MDK_SIZE"), "%dx%d", &g_ww, &g_wh);
 #ifdef MDK_DEFAULT_W
@@ -788,6 +807,17 @@ int main(int argc, char** argv) {
     if (app) setenv("MDK_SCENE", app, 1);  // release: first positional arg selects a scene
 #else
     if (!app) { fprintf(stderr, "usage: mdk-host <app.so> [--title T] [--size W H] [--shot out.ppm --frames N] [--bench N] [--stats]\n"); return 2; }
+#endif
+#ifdef MDK_STATIC
+    // CLI before GUI: an app exporting mdk_cli gets argv first, with no SDL,
+    // no window and no GPU — verbs must work headless. It returns >= 0 to
+    // exit the process with that code, or a negative value to fall through
+    // to the normal desktop launch (what bare invocation does).
+    cli_fn cli = find_cli();
+    if (cli) {
+        int64_t rc = cli();
+        if (rc >= 0) return (int)rc;
+    }
 #endif
     double t_start = (double)SDL_GetTicksNS();
     if (!SDL_Init(SDL_INIT_VIDEO)) { fprintf(stderr, "mdk: SDL_Init: %s\n", SDL_GetError()); return 1; }

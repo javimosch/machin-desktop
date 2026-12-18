@@ -1,0 +1,33 @@
+// mdk/cli.src — command-line surface for mdk apps.
+//
+// main() lives in the C host, so the MFL runtime never captures argc/argv
+// and args() is empty inside an mdk app. cli_args() rebuilds argv from the
+// host's own copy. An app that wants a CLI exports one function:
+//
+//     export func mdk_cli() int {
+//         a := cli_args()
+//         if len(a) < 2 { return -1 }   // bare invocation: fall through to the GUI
+//         ...dispatch verbs...
+//         return 0                      // or a spec exit code — process exits pre-SDL
+//     }
+//
+// The host calls it before SDL_Init (static release builds only — dev mode
+// loads the app as a .so after the window exists, so develop CLI verbs
+// against `mdk build` output, not `mdk dev`). A negative return means "not a
+// CLI invocation" and the desktop launch proceeds untouched.
+
+extern "mdk" {
+    fn mdk_host_argc() int
+    fn mdk_host_argv(int) string
+}
+
+func cli_args() (out) {
+    out = []string{}
+    n := mdk_host_argc()
+    i := 0
+    while i < n {
+        out = append(out, mdk_host_argv(i))
+        i = i + 1
+    }
+    return out
+}
