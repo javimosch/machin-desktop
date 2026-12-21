@@ -407,17 +407,48 @@ static void el_swap(void) {
 // ------------------------------------------------------------ state store
 // Keyed values owned by the host: they survive every reload of the app .so.
 typedef struct { char* k; int kind; int64_t i; double f; char* s; } Slot;
-#define SCAP 4096
-static Slot g_state[SCAP];
-static Slot* slot(const char* k) {
+// The table doubles and rehashes past 3/4 full. A hard cap is not an option:
+// keys are never deleted, so a full table would mean either corrupting data
+// silently (the old behaviour: every overflow key aliased slot 0) or killing
+// the app for ordinary use. Callers use the returned pointer immediately, so
+// rehashing between calls is safe.
+static Slot* g_state = 0;
+static uint32_t g_cap = 0, g_used = 0;   // cap is a power of two
+static uint32_t shash(const char* k) {
     uint32_t h = 2166136261u;
     for (const char* p = k; *p; p++) h = (h ^ (uint8_t)*p) * 16777619u;
-    for (int n = 0; n < SCAP; n++) {
-        Slot* s = &g_state[(h + (uint32_t)n) & (SCAP - 1)];
-        if (!s->k) { s->k = strdup(k); return s; }
+    return h;
+}
+static void sgrow() {
+    uint32_t ncap = g_cap ? g_cap * 2 : 4096;
+    Slot* nt = calloc(ncap, sizeof(Slot));
+    if (!nt) { fprintf(stderr, "mdk: state store out of memory\n"); exit(1); }
+    for (uint32_t n = 0; n < g_cap; n++) {
+        Slot* s = &g_state[n];
+        if (!s->k) continue;
+        uint32_t h = shash(s->k);
+        for (uint32_t m = 0; m < ncap; m++) {
+            Slot* t = &nt[(h + m) & (ncap - 1)];
+            if (!t->k) { *t = *s; break; }
+        }
+    }
+    free(g_state);
+    g_state = nt; g_cap = ncap;
+}
+static Slot* slot(const char* k) {
+    if (!g_cap) sgrow();
+    uint32_t h = shash(k);
+    for (uint32_t n = 0; n < g_cap; n++) {
+        Slot* s = &g_state[(h + n) & (g_cap - 1)];
+        if (!s->k) {
+            if ((g_used + 1) * 4 >= g_cap * 3) { sgrow(); return slot(k); }
+            s->k = strdup(k); g_used++;
+            return s;
+        }
         if (!strcmp(s->k, k)) return s;
     }
-    return &g_state[0];
+    sgrow();   // unreachable while the load factor holds; kept as a guard
+    return slot(k);
 }
 int64_t mdk_get_int(const char* k, int64_t d) { Slot* s = slot(k); if (!s->kind) { s->kind = 1; s->i = d; } return s->i; }
 void mdk_set_int(const char* k, int64_t v) { Slot* s = slot(k); s->kind = 1; s->i = v; }
