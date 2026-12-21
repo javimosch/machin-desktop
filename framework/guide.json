@@ -116,6 +116,26 @@
       ]
     },
     {
+      "category": "images",
+      "fns": [
+        {
+          "name": "mdk_image_upload",
+          "sig": "mdk_image_upload(slot, w, h, p)",
+          "summary": "copy w*h*4 RGBA bytes at pointer p into texture slot 0-7 (alloc/poke/free around the call; the copy is synchronous, free right after). Re-uploading a slot with a new size reallocates it. Slots survive hot reloads, like the state store."
+        },
+        {
+          "name": "mdk_image_free",
+          "sig": "mdk_image_free(slot)",
+          "summary": "release a texture slot"
+        },
+        {
+          "name": "mdk_image",
+          "sig": "mdk_image(slot, x, y, w, h, rgba)",
+          "summary": "draw the slot's bitmap scaled into the rect at absolute window coordinates, tinted by rgba (0xFFFFFFFF is identity; alpha fades). Painter order against rects, text and other images is exact; clip rects apply. Host primitive, not a tree element: position it yourself, e.g. over a sized box's rect."
+        }
+      ]
+    },
+    {
       "category": "widgets",
       "fns": [
         {
@@ -454,6 +474,7 @@
     "C_DANGER": "0xE5484DFF"
   },
   "gotchas": [
+    "Uploading an image every frame is the slow path: rasterize once, upload once, and track validity in the state store (key by content/zoom), exactly like the glyph atlas does internally.",
     "machin typechecks reachably: an error in a function view() never calls does not fail the build (and draws no overlay).",
     "MFL loops are `while cond { }`; there is no C-style for. Floats need a dot (16.0); int->float is float(i).",
     "Struct types are `type T struct { ... }` with one field per line.",

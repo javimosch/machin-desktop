@@ -14,7 +14,7 @@ Frames run only on events, reloads, overlay changes or `animate()`. Release wait
 
 ## Renderer
 
-One 80-byte instance per primitive (rect, uv, fill color, border color, radius, border, kind, blur). Fragment shader: kind 0 rounded-box SDF + border band, kind 2 shadow (SDF smoothstep over blur), kind 1 glyph coverage from R8 atlas. Draw order = paint order, no depth buffer.
+One 80-byte instance per primitive (rect, uv, fill color, border color, radius, border, kind, blur). Fragment shader: kind 0 rounded-box SDF + border band, kind 2 shadow (SDF smoothstep over blur), kind 1 glyph coverage from R8 atlas, kind 4 image (RGBA8 texture sample, tinted; slot index rides in blur). Frames without images draw in one instanced call; frames with images split into painter-order runs — consecutive non-image instances batch, each image flushes and draws with its slot texture bound to unit 1. Draw order = paint order, no depth buffer.
 
 ## Text
 
@@ -27,6 +27,7 @@ One 80-byte instance per primitive (rect, uv, fill color, border color, radius, 
 
 text: mdk_str, mdk_text_w, mdk_line_h, mdk_text_wrap_h, mdk_last_wrap_w, mdk_text
 paint: mdk_rect, mdk_shadow, mdk_clear
+images: mdk_image_upload(slot,w,h,ptr), mdk_image_free(slot), mdk_image(slot,x,y,w,h,rgba) — 8 RGBA slots, upload copies synchronously (free the buffer after), slots survive hot reloads
 window/input: mdk_win_w/h, mdk_mouse_x/y, mdk_press_x/y, mdk_mouse_down, mdk_mouse_released, mdk_wheel, mdk_time, mdk_frame_no, mdk_animate
 tree: mdk_el_buf, mdk_prev_buf, mdk_prev_n, mdk_el_cap, mdk_set_n
 state: mdk_get_int/set_int, mdk_get_f/set_f, mdk_get_str/set_str

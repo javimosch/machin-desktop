@@ -314,6 +314,51 @@ void mdk_shadow(float x, float y, float w, float h, int64_t rgba, float radius, 
     in->radius = radius; in->blur = blur; in->kind = 2;
 }
 
+// ------------------------------------------------------------------ images
+// A small fixed pool of RGBA texture slots an app uploads into and draws by
+// index — enough for a document page, a photo, a handful of thumbnails. The
+// upload copies synchronously into the GL texture, so the caller frees its
+// buffer right after the call; re-uploading a slot with a different size
+// reallocates the texture. The GL context belongs to the host, so slots
+// survive hot reloads exactly like the state store does.
+#define IMG_SLOTS 8
+static GLuint g_imgtex[IMG_SLOTS];
+static int g_imgw[IMG_SLOTS], g_imgh[IMG_SLOTS];
+
+void mdk_image_upload(int64_t slot, int64_t w, int64_t h, const void* rgba) {
+    if (slot < 0 || slot >= IMG_SLOTS) return;
+    if (w < 1 || h < 1 || w > 8192 || h > 8192 || !rgba) return;
+    if (!g_imgtex[slot]) glGenTextures(1, &g_imgtex[slot]);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, g_imgtex[slot]);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, (GLsizei)w, (GLsizei)h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glActiveTexture(GL_TEXTURE0);
+    g_imgw[slot] = (int)w; g_imgh[slot] = (int)h;
+}
+
+void mdk_image_free(int64_t slot) {
+    if (slot < 0 || slot >= IMG_SLOTS) return;
+    if (g_imgtex[slot]) { glDeleteTextures(1, &g_imgtex[slot]); g_imgtex[slot] = 0; }
+    g_imgw[slot] = g_imgh[slot] = 0;
+}
+
+// kind 4: texture sample, tinted by col. The slot index rides in blur, unused
+// by images; uvs are the full texture. rgba tints and fades — 0xFFFFFFFF is
+// the identity.
+void mdk_image(int64_t slot, float x, float y, float w, float h, int64_t rgba) {
+    if (slot < 0 || slot >= IMG_SLOTS) return;
+    Inst* in = push_inst();
+    in->x = x; in->y = y; in->w = w; in->h = h;
+    in->u0 = 0; in->v0 = 0; in->u1 = 1; in->v1 = 1;
+    set_rgba(in->col, rgba);
+    in->blur = (float)slot; in->kind = 4;
+}
+
 static int g_ww = 480, g_wh = 360;
 static float g_mx = -1, g_my = -1, g_wheel;
 static int g_mdown, g_mpressed, g_mreleased, g_anim;
@@ -489,13 +534,14 @@ static const char* FS =
     "#version 330 core\n"
     "in vec2 v_local; in vec2 v_size; in vec2 v_uv; in vec4 v_col; in vec4 v_bcol; in vec4 v_par;\n"
     "in vec2 v_pos; in vec4 v_clip;\n"
-    "uniform sampler2D u_atlas; out vec4 o;\n"
+    "uniform sampler2D u_atlas; uniform sampler2D u_img; out vec4 o;\n"
     "float sdf(vec2 p, vec2 hs, float r){ vec2 q = abs(p) - hs + r;\n"
     "  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }\n"
     "void main(){\n"
     "  if (v_pos.x < v_clip.x || v_pos.y < v_clip.y || v_pos.x >= v_clip.z || v_pos.y >= v_clip.w) discard;\n"
     "  float kind = v_par.z;\n"
     "  if (kind > 0.5 && kind < 1.5) { o = vec4(v_col.rgb, v_col.a * texture(u_atlas, v_uv).r); return; }\n"
+    "  if (kind > 3.5) { vec4 t = texture(u_img, v_uv); o = vec4(t.rgb * v_col.rgb, t.a * v_col.a); return; }\n"
     "  vec2 hs = v_size * 0.5; vec2 p = v_local - hs;\n"
     "  if (kind > 1.5) { float b = max(v_par.w, 0.5);\n"
     "    float d = sdf(p, hs - b, min(v_par.x, min(hs.x, hs.y) - b));\n"
@@ -526,6 +572,9 @@ static void gl_init(void) {
     glAttachShader(g_prog, compile(GL_FRAGMENT_SHADER, FS));
     glLinkProgram(g_prog);
     g_u_screen = glGetUniformLocation(g_prog, "u_screen");
+    glUseProgram(g_prog);
+    glUniform1i(glGetUniformLocation(g_prog, "u_atlas"), 0);
+    glUniform1i(glGetUniformLocation(g_prog, "u_img"), 1);
     glGenVertexArrays(1, &g_vao); glBindVertexArray(g_vao);
     glGenBuffers(1, &g_vbo); glBindBuffer(GL_ARRAY_BUFFER, g_vbo);
     GLsizei st = sizeof(Inst);
@@ -560,9 +609,39 @@ static void gl_draw(int fbw, int fbh, uint32_t clear) {
     glUseProgram(g_prog);
     glUniform2f(g_u_screen, (float)g_ww, (float)g_wh);
     glBindVertexArray(g_vao);
-    glBindBuffer(GL_ARRAY_BUFFER, g_vbo);
-    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(sizeof(Inst) * (size_t)g_ninst), g_inst, GL_STREAM_DRAW);
-    glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, g_ninst);  // the whole frame: one call
+    int has_img = 0;
+    for (int k = 0; k < g_ninst; k++) if (g_inst[k].kind == 4) { has_img = 1; break; }
+    if (!has_img) {
+        glBindBuffer(GL_ARRAY_BUFFER, g_vbo);
+        glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(sizeof(Inst) * (size_t)g_ninst), g_inst, GL_STREAM_DRAW);
+        glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, g_ninst);  // the whole frame: one call
+        return;
+    }
+    // Images present: walk in painter order, batching consecutive non-image
+    // instances and flushing at every image. Instances keep their order, so
+    // z-overlap is exact; image-free frames never pay for this.
+    glActiveTexture(GL_TEXTURE1);
+    int i = 0;
+    while (i < g_ninst) {
+        if (g_inst[i].kind == 4) {
+            int slot = (int)g_inst[i].blur;
+            if (g_imgtex[slot]) {
+                glBindTexture(GL_TEXTURE_2D, g_imgtex[slot]);
+                glBindBuffer(GL_ARRAY_BUFFER, g_vbo);
+                glBufferData(GL_ARRAY_BUFFER, sizeof(Inst), &g_inst[i], GL_STREAM_DRAW);
+                glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, 1);
+            }
+            i++;
+            continue;
+        }
+        int j = i;
+        while (j < g_ninst && g_inst[j].kind != 4) j++;
+        glBindBuffer(GL_ARRAY_BUFFER, g_vbo);
+        glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(sizeof(Inst) * (size_t)(j - i)), g_inst + i, GL_STREAM_DRAW);
+        glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, j - i);
+        i = j;
+    }
+    glActiveTexture(GL_TEXTURE0);
 }
 
 #ifndef MDK_DEFAULT_TITLE

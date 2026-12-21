@@ -74,8 +74,9 @@
         <li><b>rect</b> — a rounded-box signed distance gives antialiased corners at any scale; the border is a second distance band mixed in.</li>
         <li><b>shadow</b> — the same distance field, smoothstepped over the blur radius.</li>
         <li><b>glyph</b> — coverage sampled from an R8 atlas, tinted.</li>
+        <li><b>image</b> — an RGBA8 texture sample from one of 8 upload slots, tinted; the slot index rides in the blur field.</li>
       </ul>
-      <p>Painting order is draw order, so parents land under children with no depth buffer. Blending is premultiplied-style <code>SRC_ALPHA, ONE_MINUS_SRC_ALPHA</code>.</p>
+      <p>Painting order is draw order, so parents land under children with no depth buffer. Blending is premultiplied-style <code>SRC_ALPHA, ONE_MINUS_SRC_ALPHA</code>. A frame without images draws in one instanced call; a frame with images splits into painter-order runs — consecutive non-image instances batch together, each image flushes the run and draws alone with its slot's texture bound.</p>
 
       <h2>Text</h2>
       <ul>
@@ -91,6 +92,7 @@
         <tr><th>group</th><th>functions</th></tr>
         <tr><td>text</td><td><code>mdk_str</code> · <code>mdk_text_w</code> · <code>mdk_line_h</code> · <code>mdk_text_wrap_h</code> · <code>mdk_last_wrap_w</code> · <code>mdk_text</code></td></tr>
         <tr><td>paint</td><td><code>mdk_rect</code> · <code>mdk_shadow</code> · <code>mdk_clear</code></td></tr>
+        <tr><td>images</td><td><code>mdk_image_upload</code> · <code>mdk_image_free</code> · <code>mdk_image</code></td></tr>
         <tr><td>window / input</td><td><code>mdk_win_w/h</code> · <code>mdk_mouse_x/y</code> · <code>mdk_press_x/y</code> · <code>mdk_mouse_down</code> · <code>mdk_mouse_released</code> · <code>mdk_wheel</code> · <code>mdk_time</code> · <code>mdk_frame_no</code> · <code>mdk_animate</code></td></tr>
         <tr><td>tree buffers</td><td><code>mdk_el_buf</code> · <code>mdk_prev_buf</code> · <code>mdk_prev_n</code> · <code>mdk_el_cap</code> · <code>mdk_set_n</code></td></tr>
         <tr><td>state store</td><td><code>mdk_get_int/set_int</code> · <code>mdk_get_f/set_f</code> · <code>mdk_get_str/set_str</code></td></tr>

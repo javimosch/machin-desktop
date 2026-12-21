@@ -32,6 +32,12 @@ Generated from framework/guide.json (same data as `./mdk guide`).
 - `label(s string) -> int` — text at the current element's font size
 - `md_view(src string) -> int` — render block markdown: # ## ### headings, - * bullets, - [ ] / - [x] tasks, > quotes, ``` code fences, --- rules, paragraphs, <!-- --> comments skipped; inline [label](url) flattened to readable text, **/__//` markers dropped; a line containing a link opens its first http(s) URL on click (hover: accent + hand cursor, link-only lines stay accent)
 
+### images
+
+- `mdk_image_upload(slot, w, h, p)` — copy w*h*4 RGBA bytes at pointer p into texture slot 0-7 (alloc/poke/free around the call; the copy is synchronous, free right after). Re-uploading a slot with a new size reallocates it. Slots survive hot reloads, like the state store.
+- `mdk_image_free(slot)` — release a texture slot
+- `mdk_image(slot, x, y, w, h, rgba)` — draw the slot's bitmap scaled into the rect at absolute window coordinates, tinted by rgba (0xFFFFFFFF is identity; alpha fades). Painter order against rects, text and other images is exact; clip rects apply. Host primitive, not a tree element: position it yourself, e.g. over a sized box's rect.
+
 ### widgets
 
 - `button(s string) -> bool` — accent button; true on the frame it is clicked (press and release inside)
@@ -119,6 +125,7 @@ Ints 0xRRGGBBAA. Theme: C_BG, C_SURFACE, C_TEXT, C_MUTED, C_ACCENT (C_ACCENT_HI,
 
 ## Gotchas
 
+- Uploading an image every frame is the slow path: rasterize once, upload once, and track validity in the state store (key by content/zoom), exactly like the glyph atlas does internally.
 - machin typechecks reachably: an error in a function view() never calls does not fail the build (and draws no overlay).
 - MFL loops are `while cond { }`; there is no C-style for. Floats need a dot (16.0); int->float is float(i).
 - Struct types are `type T struct { ... }` with one field per line.

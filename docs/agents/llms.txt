@@ -35,6 +35,7 @@ convert /tmp/t.ppm /tmp/t.png                 # look at the PNG before claiming 
 
 ## Gotchas
 
+- Uploading an image every frame is the slow path: rasterize once, upload once, and track validity in the state store (key by content/zoom), exactly like the glyph atlas does internally.
 - machin typechecks reachably: an error in a function view() never calls does not fail the build (and draws no overlay).
 - MFL loops are `while cond { }`; there is no C-style for. Floats need a dot (16.0); int->float is float(i).
 - Struct types are `type T struct { ... }` with one field per line.
