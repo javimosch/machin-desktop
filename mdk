@@ -77,13 +77,23 @@ host_dev() {
 # (build.go: mfl_tls_dial→ssl/crypto, mfl_sqlite_→sqlite3, mfl_crypto_→crypto,
 # mfl_xeddsa_→sodium, mfl_zlib_→z); mdk links the C directly, so mirror that
 # detection here or dlopen fails on undefined symbols (e.g. sqlite3_*).
-extra_libs() { # emitted.c -> extra -l flags
+extra_libs() { # emitted.c [app.mfl] -> extra -l flags
     local libs=""
     if grep -q 'openssl/' "$1" || grep -q 'mfl_tls_dial' "$1"; then libs="$libs -lssl -lcrypto"; fi
     if grep -q 'mfl_sqlite_' "$1"; then libs="$libs -lsqlite3"; fi
     if grep -q 'mfl_crypto_' "$1"; then libs="$libs -lcrypto"; fi
     if grep -q 'mfl_xeddsa_' "$1"; then libs="$libs -lsodium -lcrypto"; fi
     if grep -q 'mfl_zlib_' "$1"; then libs="$libs -lz"; fi
+    # extern blocks carry their own cflags/link entries (`machin build` threads
+    # them into its own cc invocation, but mdk compiles the emitted C itself —
+    # without this, an app's FFI symbols stay undefined at dlopen). The
+    # canonical encode keeps one extern block per line, so a literal scan is
+    # exact; cflags pass through verbatim (-L/-I), links become -l flags.
+    if [[ -n "${2:-}" && -f "$2" ]]; then
+        local cf ln
+        while IFS= read -r cf; do libs="$libs $cf"; done < <(grep -o 'cflags "[^"]*"' "$2" | sed 's/^cflags "//; s/"$//')
+        while IFS= read -r ln; do libs="$libs -l$ln"; done < <(grep -o 'link "[^"]*"' "$2" | sed 's/^link "//; s/"$//')
+    fi
     echo "$libs"
 }
 
@@ -96,7 +106,8 @@ build_so() { # appdir -> writes $BUILD/<app>.so atomically, or <app>.so.err
         echo "mdk: build failed:" >&2; cat "$err" >&2
         return 1
     fi
-    local xlibs; xlibs="$(extra_libs "$c")"
+    local mflsrc; mflsrc="$BUILD/$(basename "$1").mfl"
+    local xlibs; xlibs="$(extra_libs "$c" "$mflsrc")"
     # shellcheck disable=SC2086
     if ! cc -shared -fPIC -O1 $CFLAGS_MFL "$c" -o "$so.tmp" -lm -lpthread $xlibs 2>> "$err.tmp"; then
         mv "$err.tmp" "$err"
@@ -150,7 +161,8 @@ cmd_build() {
         $SDL_INC $FT_FLAGS -c "$ROOT/host/host.c" -o "$BUILD/host.o"
     # shellcheck disable=SC2086
     cc -O2 $CFLAGS_MFL -c "$c" -o "$BUILD/app.o"
-    local xlibs; xlibs="$(extra_libs "$c")"
+    local mflsrc; mflsrc="$BUILD/$(basename "$dir").mfl"
+    local xlibs; xlibs="$(extra_libs "$c" "$mflsrc")"
     # shellcheck disable=SC2086
     cc -s -rdynamic "$BUILD/host.o" "$BUILD/app.o" "$SDL_LIB" $FT_LIBS $SYS_LIBS $xlibs -o "$out"
     echo "mdk: built $out ($(du -h "$out" | cut -f1))" >&2
