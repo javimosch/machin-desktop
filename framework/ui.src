@@ -100,6 +100,8 @@ var E_SUBEND = 136
 var E_AX = 140
 var E_AY = 144
 var E_CONTENT = 148
+var E_IMG = 152
+var E_TINT = 156
 var E_STRIDE = 160
 
 // flags
@@ -230,6 +232,23 @@ func ui_begin() {
     sf(r, E_FH, mdk_win_h())
     push(r)
 }
+
+// img — an uploaded texture as a tree element: paints in tree order, so it
+// composes inside cards and modals (immediate mdk_image always lands under
+// tree-painted chrome). w/h are layout hints; the image paints over the
+// element's laid-out rect. Returns the element id for hit-testing/prev_*.
+func img(slot, w, h) {
+    i := new_el(2)
+    push(i)
+    si(i, E_IMG, slot)
+    si(i, E_TINT, 0 - 1)
+    end()
+    sf(i, E_FW, w)
+    sf(i, E_FH, h)
+    return i
+}
+
+func tint(rgba) { si(g_last, E_TINT, rgba) }
 
 func col() {
     i := new_el(0)
@@ -411,6 +430,10 @@ func paint() {
             // off-window: culled (its children are culled on their own)
         } else if gi(i, E_KIND) == 1 {
             mdk_text(gi(i, E_TXT), x, y, gf(i, E_SIZE), gu(i, E_FG), gi(i, E_FACE), gf(i, E_MAXW))
+        } else if gi(i, E_KIND) == 2 {
+            t := gu(i, E_TINT)
+            if t == 0 { t = 0xFFFFFFFF }
+            mdk_image(gi(i, E_IMG), x, y, w, h, t)
         } else {
             sb := gf(i, E_SHB)
             if sb > 0.0 { mdk_shadow(x, y + sb * 0.35, w, h, gu(i, E_SHC), gf(i, E_RAD), sb) }

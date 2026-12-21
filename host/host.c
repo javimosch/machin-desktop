@@ -755,13 +755,14 @@ static void shot(const char* path, int fbw, int fbh) {
 //   --type "text"    an SDL text-input event
 //   --key NAME       a key press, e.g. Return, Backspace, Left, ctrl+s, shift+Home
 //   --wheel DY       a wheel event at the pointer
+//   --drag X Y X2 Y2 press at X,Y, drag in 12 steps over 12 frames, release at X2,Y2
 // SIGUSR1 saves the next frame to $MDK_SHOT (default /tmp/mdk-shot.ppm).
 #include <signal.h>
 static volatile sig_atomic_t g_want_shot;
 static void on_usr1(int s) { (void)s; g_want_shot = 1; }
-typedef struct { int kind; float x, y; char str[256]; } Action;  // 0 click, 1 type, 2 key, 3 wheel
+typedef struct { int kind; float x, y, x2, y2; char str[256]; } Action;  // 0 click, 1 type, 2 key, 3 wheel, 4 drag, 5 wait
 static Action g_acts[256];
-static int g_nacts, g_act_i, g_click_phase;
+static int g_nacts, g_act_i, g_click_phase, g_drag_phase;
 static SDL_Keymod g_fake_mod;
 static int g_fake_mod_frame, g_frames_now;
 static void feed_actions(void) {
@@ -796,6 +797,30 @@ static void feed_actions(void) {
         SDL_PushEvent(&e);
     } else if (a->kind == 3) {
         e.type = SDL_EVENT_MOUSE_WHEEL; e.wheel.y = a->x; SDL_PushEvent(&e);
+    } else if (a->kind == 4) {
+        // drag: down at x,y, then 12 interpolated motions (one per frame, so
+        // per-frame mouse sampling sees every step), then up at x2,y2
+        int steps = 12;
+        if (g_drag_phase == 0) {
+            e.type = SDL_EVENT_MOUSE_MOTION; e.motion.x = a->x; e.motion.y = a->y; SDL_PushEvent(&e);
+            memset(&e, 0, sizeof e);
+            e.type = SDL_EVENT_MOUSE_BUTTON_DOWN; e.button.button = 1; e.button.x = a->x; e.button.y = a->y; e.button.down = true;
+            SDL_PushEvent(&e);
+            g_drag_phase = 1; return;
+        }
+        if (g_drag_phase <= steps) {
+            float t = (float)g_drag_phase / (float)steps;
+            e.type = SDL_EVENT_MOUSE_MOTION;
+            e.motion.x = a->x + (a->x2 - a->x) * t; e.motion.y = a->y + (a->y2 - a->y) * t;
+            SDL_PushEvent(&e);
+            g_drag_phase++; return;
+        }
+        e.type = SDL_EVENT_MOUSE_BUTTON_UP; e.button.button = 1; e.button.x = a->x2; e.button.y = a->y2;
+        SDL_PushEvent(&e);
+        g_drag_phase = 0;
+    } else if (a->kind == 5) {
+        // wait: hold this action for x more frames so modals/animations settle
+        if (a->y < a->x) { a->y++; return; }
     }
     g_act_i++;
 }
@@ -910,6 +935,13 @@ int main(int argc, char** argv) {
             snprintf(g_acts[g_nacts].str, sizeof g_acts[g_nacts].str, "%s", argv[i + 1]); i++; g_nacts++;
         } else if (!strcmp(argv[i], "--wheel") && i + 1 < argc && g_nacts < 256) {
             g_acts[g_nacts].kind = 3; g_acts[g_nacts].x = (float)atof(argv[++i]); g_nacts++;
+        } else if (!strcmp(argv[i], "--wait") && i + 1 < argc && g_nacts < 256) {
+            g_acts[g_nacts].kind = 5; g_acts[g_nacts].x = (float)atof(argv[++i]); g_acts[g_nacts].y = 0; g_nacts++;
+        } else if (!strcmp(argv[i], "--drag") && i + 4 < argc && g_nacts < 256) {
+            g_acts[g_nacts].kind = 4;
+            g_acts[g_nacts].x = (float)atof(argv[++i]); g_acts[g_nacts].y = (float)atof(argv[++i]);
+            g_acts[g_nacts].x2 = (float)atof(argv[++i]); g_acts[g_nacts].y2 = (float)atof(argv[++i]);
+            g_nacts++;
         }
         else app = argv[i];
     }
