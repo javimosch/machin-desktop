@@ -1,0 +1,44 @@
+// image — exercises mdk_image: a generated RGBA bitmap uploaded once into a
+// texture slot, then drawn with a rect and text overlapping it both ways.
+// The pattern is a gradient (red left-to-right, green top-to-bottom) with a
+// blue checkerboard, so orientation, scale and filtering are visible at a
+// glance.
+
+func upload_test_bitmap(slot, w, h) {
+    p := alloc(w * h * 4)
+    y := 0
+    for y < h {
+        x := 0
+        for x < w {
+            off := (y * w + x) * 4
+            poke_u8(p, off, x * 255 / w)
+            poke_u8(p, off + 1, y * 255 / h)
+            bl := 0
+            if ((x / 16) + (y / 16)) % 2 == 0 { bl = 200 }
+            poke_u8(p, off + 2, bl)
+            poke_u8(p, off + 3, 255)
+            x = x + 1
+        }
+        y = y + 1
+    }
+    mdk_image_upload(slot, w, h, p)
+    free(p)
+}
+
+func view() {
+    if state_int("img_up", 0) == 0 {
+        upload_test_bitmap(0, 256, 192)
+        set_int("img_up", 1)
+    }
+    mdk_clear(0x202028FF)
+    // caption drawn first: the image must cover its lower half (z-order test)
+    text("under the image", 16.0)
+    at(30.0, 60.0)
+    // the image, scaled up from its 256x192 upload (linear filtering visible)
+    mdk_image(0, 30.0, 80.0, 384.0, 288.0, 0xFFFFFFFF)
+    // a semi-transparent red rect ON TOP of the image
+    mdk_rect(90.0, 140.0, 120.0, 80.0, 0xFF000080, 8.0, 0.0, 0)
+    // text after the image, positioned over it: must render on top
+    text("over the image", 16.0)
+    at(230.0, 300.0)
+}

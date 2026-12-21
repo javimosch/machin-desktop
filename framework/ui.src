@@ -30,6 +30,9 @@ extern "mdk" {
     fn mdk_set_title(string)
     fn mdk_rect(f32, f32, f32, f32, int, f32, f32, int)
     fn mdk_shadow(f32, f32, f32, f32, int, f32, f32)
+    fn mdk_image_upload(int, int, int, ptr)
+    fn mdk_image_free(int)
+    fn mdk_image(int, f32, f32, f32, f32, int)
     fn mdk_clear(int)
     fn mdk_win_w() f32
     fn mdk_win_h() f32
