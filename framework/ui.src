@@ -24,6 +24,8 @@ extern "mdk" {
     fn mdk_typed() string
     fn mdk_mods() int
     fn mdk_key_pressed(int) int
+    fn mdk_drop_count() int
+    fn mdk_drop_path(int) string
     fn mdk_clipboard() string
     fn mdk_set_clipboard(string)
     fn mdk_cursor(int)

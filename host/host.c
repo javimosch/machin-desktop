@@ -367,6 +367,12 @@ static int g_rpressed;    // the right button went down this frame
 // button went down, so a second press is held for the next frame, and the
 // modifiers are the ones in force when this frame's press was made.
 static SDL_Event g_held;
+
+// files dropped on the window this frame (SDL_EVENT_DROP_FILE); like the other
+// per-frame input it resets after the frame is rendered
+#define DROP_CAP 16
+static char g_drops[DROP_CAP][4096];
+static int g_ndrops;
 static int g_has_held;
 static int g_frame_input;          // this frame already has a key or button press
 // Hit tests use the rects of the frame before, so a held press waits until one
@@ -396,6 +402,8 @@ int64_t mdk_mouse_pressed(void) { return g_mpressed; }
 int64_t mdk_right_pressed(void) { return g_rpressed; }
 int64_t mdk_mouse_released(void) { return g_mreleased; }
 int64_t mdk_key_pressed(int64_t sc) { return (sc >= 0 && sc < 512) ? g_keys[sc] : 0; }
+int64_t mdk_drop_count(void) { return g_ndrops; }
+const char* mdk_drop_path(int64_t i) { return (i >= 0 && i < g_ndrops) ? g_drops[i] : ""; }
 double mdk_time(void) { return (double)SDL_GetTicksNS() / 1e9 - g_t0; }
 void mdk_animate(void) { g_anim = 1; }
 // An app may hold a close request (window button, SIGTERM) and decide itself.
@@ -756,6 +764,7 @@ static void shot(const char* path, int fbw, int fbh) {
 //   --key NAME       a key press, e.g. Return, Backspace, Left, ctrl+s, shift+Home
 //   --wheel DY       a wheel event at the pointer
 //   --drag X Y X2 Y2 press at X,Y, drag in 12 steps over 12 frames, release at X2,Y2
+//   --drop PATH     a file-drop event carrying PATH (test-only synthetic)
 // SIGUSR1 saves the next frame to $MDK_SHOT (default /tmp/mdk-shot.ppm).
 #include <signal.h>
 static volatile sig_atomic_t g_want_shot;
@@ -818,6 +827,15 @@ static void feed_actions(void) {
         e.type = SDL_EVENT_MOUSE_BUTTON_UP; e.button.button = 1; e.button.x = a->x2; e.button.y = a->y2;
         SDL_PushEvent(&e);
         g_drag_phase = 0;
+    } else if (a->kind == 6) {
+        // a real multi-file drop arrives as one batch of DROP_FILE events in a
+        // single poll cycle, so consecutive --drop actions fire in the same frame
+        while (1) {
+            e.type = SDL_EVENT_DROP_FILE; e.drop.data = SDL_strdup(a->str);  // the real path frees it
+            SDL_PushEvent(&e);
+            memset(&e, 0, sizeof e);
+            if (g_act_i + 1 < g_nacts && g_acts[g_act_i + 1].kind == 6) { g_act_i++; a = &g_acts[g_act_i]; } else break;
+        }
     } else if (a->kind == 5) {
         // wait: hold this action for x more frames so modals/animations settle
         if (a->y < a->x) { a->y++; return; }
@@ -935,6 +953,9 @@ int main(int argc, char** argv) {
             snprintf(g_acts[g_nacts].str, sizeof g_acts[g_nacts].str, "%s", argv[i + 1]); i++; g_nacts++;
         } else if (!strcmp(argv[i], "--wheel") && i + 1 < argc && g_nacts < 256) {
             g_acts[g_nacts].kind = 3; g_acts[g_nacts].x = (float)atof(argv[++i]); g_nacts++;
+        } else if (!strcmp(argv[i], "--drop") && i + 1 < argc && g_nacts < 256) {
+            g_acts[g_nacts].kind = 6;
+            snprintf(g_acts[g_nacts].str, sizeof g_acts[g_nacts].str, "%s", argv[i + 1]); i++; g_nacts++;
         } else if (!strcmp(argv[i], "--wait") && i + 1 < argc && g_nacts < 256) {
             g_acts[g_nacts].kind = 5; g_acts[g_nacts].x = (float)atof(argv[++i]); g_acts[g_nacts].y = 0; g_nacts++;
         } else if (!strcmp(argv[i], "--drag") && i + 4 < argc && g_nacts < 256) {
@@ -1032,6 +1053,16 @@ int main(int argc, char** argv) {
                 break;
             case SDL_EVENT_MOUSE_BUTTON_UP: if (e.button.button == 1) { g_mdown = 0; g_mreleased = 1; } break;
             case SDL_EVENT_MOUSE_WHEEL: g_wheel += e.wheel.y; break;
+            case SDL_EVENT_DROP_FILE:
+                if (e.drop.data) {
+                    if (g_ndrops < DROP_CAP) {
+                        snprintf(g_drops[g_ndrops], sizeof g_drops[0], "%s", e.drop.data);
+                        g_ndrops++;
+                    }
+                    SDL_free((void*)e.drop.data);
+                    g_frame_input = 1;
+                }
+                break;
             case SDL_EVENT_TEXT_INPUT: {
                 size_t n = strlen(e.text.text);
                 if (g_ntyped + n < sizeof g_typed) { memcpy(g_typed + g_ntyped, e.text.text, n); g_ntyped += n; g_typed[g_ntyped] = 0; }
@@ -1089,7 +1120,7 @@ int main(int argc, char** argv) {
         // The view handles input while it builds the tree, so what it drew
         // before that point is stale: render once more, without the input.
         if (g_mreleased || g_rpressed || g_ntyped || g_wheel != 0 || memchr(g_keys, 1, sizeof g_keys) || g_frame_input) dirty = 1;
-        g_mpressed = g_mreleased = g_rpressed = 0; g_wheel = 0;
+        g_mpressed = g_mreleased = g_rpressed = 0; g_wheel = 0; g_ndrops = 0;
         g_frame_input = 0;
         if (g_has_held && dirty) g_settle = 1;
         memset(g_keys, 0, sizeof g_keys);
