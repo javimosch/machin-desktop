@@ -17,6 +17,10 @@
 // good frame instead of a blank window.
 #define GL_GLEXT_PROTOTYPES 1
 #include <SDL3/SDL.h>
+// SDL-internal, but statically linked here: lets the scripted-drop harness
+// inject drop events with the same SDL-owned temporary memory a real OS
+// drop carries, so ownership regressions in the handler are testable.
+extern const char *SDL_CreateTemporaryString(const char *string);
 #include <GL/gl.h>
 #include <GL/glext.h>
 #include <ft2build.h>
@@ -831,7 +835,11 @@ static void feed_actions(void) {
         // a real multi-file drop arrives as one batch of DROP_FILE events in a
         // single poll cycle, so consecutive --drop actions fire in the same frame
         while (1) {
-            e.type = SDL_EVENT_DROP_FILE; e.drop.data = SDL_strdup(a->str);  // the real path frees it
+            // inject with the same ownership semantics as a real OS drop:
+            // SDL-owned temporary memory, so the harness faithfully exercises
+            // whatever the drop handler does about e.drop.data — including
+            // a regression that double-frees it.
+            e.type = SDL_EVENT_DROP_FILE; e.drop.data = SDL_CreateTemporaryString(a->str);
             SDL_PushEvent(&e);
             memset(&e, 0, sizeof e);
             if (g_act_i + 1 < g_nacts && g_acts[g_act_i + 1].kind == 6) { g_act_i++; a = &g_acts[g_act_i]; } else break;
@@ -1059,7 +1067,13 @@ int main(int argc, char** argv) {
                         snprintf(g_drops[g_ndrops], sizeof g_drops[0], "%s", e.drop.data);
                         g_ndrops++;
                     }
-                    SDL_free((void*)e.drop.data);
+                    // do NOT free e.drop.data: SDL3 allocates it with
+                    // SDL_CreateTemporaryString, so SDL itself frees it after
+                    // the pump cycle. Freeing it here double-frees — the heap
+                    // corrupts and the process segfaults at some later,
+                    // unrelated allocation. (The scripted-drop harness below
+                    // never caught this because it injected plain SDL_strdup
+                    // memory, where the free was legal.)
                     g_frame_input = 1;
                 }
                 break;
