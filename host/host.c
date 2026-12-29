@@ -783,6 +783,26 @@ static void feed_actions(void) {
     Action* a = &g_acts[g_act_i];
     SDL_Event e; memset(&e, 0, sizeof e);
     if (a->kind == 0) {
+        // a click may carry a modifier chord in str ("shift", "ctrl+shift"…) —
+        // the only way a scripted harness can exercise mod+click paths, since
+        // a scripted key chord deliberately lasts just one frame
+        // every scripted click carries its full modifier state (empty = none)
+        // and keeps it until the next click replaces it: the framework latches
+        // mods when the events are PUMPED, which is after this injection, so
+        // resetting here would strip the modifier before the click registers
+        if (!g_click_phase) {
+            SDL_Keymod m = 0;
+            char spec[256]; snprintf(spec, sizeof spec, "%s", a->str);
+            for (char* k = spec, *plus; k && *k; k = plus ? plus + 1 : NULL) {
+                plus = strchr(k, '+');
+                if (plus) *plus = 0;
+                if (!SDL_strcasecmp(k, "ctrl")) m |= SDL_KMOD_LCTRL;
+                else if (!SDL_strcasecmp(k, "shift")) m |= SDL_KMOD_LSHIFT;
+                else if (!SDL_strcasecmp(k, "alt")) m |= SDL_KMOD_LALT;
+            }
+            SDL_SetModState(m);
+            g_ev_mod = m;
+        }
         e.type = SDL_EVENT_MOUSE_MOTION; e.motion.x = a->x; e.motion.y = a->y; SDL_PushEvent(&e);
         memset(&e, 0, sizeof e);
         e.type = g_click_phase ? SDL_EVENT_MOUSE_BUTTON_UP : SDL_EVENT_MOUSE_BUTTON_DOWN;
@@ -956,6 +976,9 @@ int main(int argc, char** argv) {
         else if (!strcmp(argv[i], "--stats")) stats = 1;
         else if (!strcmp(argv[i], "--click") && i + 2 < argc && g_nacts < 256) {
             g_acts[g_nacts].kind = 0; g_acts[g_nacts].x = (float)atof(argv[++i]); g_acts[g_nacts].y = (float)atof(argv[++i]); g_nacts++;
+        } else if (!strcmp(argv[i], "--clickm") && i + 3 < argc && g_nacts < 256) {
+            g_acts[g_nacts].kind = 0; g_acts[g_nacts].x = (float)atof(argv[++i]); g_acts[g_nacts].y = (float)atof(argv[++i]);
+            snprintf(g_acts[g_nacts].str, sizeof g_acts[g_nacts].str, "%s", argv[++i]); g_nacts++;
         } else if ((!strcmp(argv[i], "--type") || !strcmp(argv[i], "--key")) && i + 1 < argc && g_nacts < 256) {
             g_acts[g_nacts].kind = argv[i][2] == 't' ? 1 : 2;
             snprintf(g_acts[g_nacts].str, sizeof g_acts[g_nacts].str, "%s", argv[i + 1]); i++; g_nacts++;
