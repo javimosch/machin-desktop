@@ -28,6 +28,12 @@ extern const char *SDL_CreateTemporaryString(const char *string);
 #include <hb.h>
 #include <hb-ft.h>
 #include <dlfcn.h>
+#define STB_IMAGE_IMPLEMENTATION
+#define STBI_ONLY_JPEG
+#define STBI_ONLY_PNG
+#define STBI_ONLY_GIF
+#define STBI_ONLY_BMP
+#include "stb_image.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -328,6 +334,25 @@ void mdk_shadow(float x, float y, float w, float h, int64_t rgba, float radius, 
 #define IMG_SLOTS 8
 static GLuint g_imgtex[IMG_SLOTS];
 static int g_imgw[IMG_SLOTS], g_imgh[IMG_SLOTS];
+
+void mdk_image_upload(int64_t slot, int64_t w, int64_t h, const void* rgba);
+
+// mdk_image_load: decode a png/jpg/gif/bmp FILE into a texture slot. Path-
+// based on purpose: app-side downloads and drops are files already, and no
+// binary data ever has to cross the ffi boundary. Returns 1 on success, 0 on
+// any failure; dimensions come back through mdk_image_w/h.
+int64_t mdk_image_load(int64_t slot, const char* path) {
+    if (slot < 0 || slot >= IMG_SLOTS || !path) return 0;
+    int w = 0, h = 0, ch = 0;
+    unsigned char* px = stbi_load(path, &w, &h, &ch, 4);
+    if (!px) return 0;
+    mdk_image_upload(slot, w, h, px);
+    stbi_image_free(px);
+    return 1;
+}
+
+int64_t mdk_image_w(int64_t slot) { return (slot >= 0 && slot < IMG_SLOTS) ? g_imgw[slot] : 0; }
+int64_t mdk_image_h(int64_t slot) { return (slot >= 0 && slot < IMG_SLOTS) ? g_imgh[slot] : 0; }
 
 void mdk_image_upload(int64_t slot, int64_t w, int64_t h, const void* rgba) {
     if (slot < 0 || slot >= IMG_SLOTS) return;
