@@ -1144,6 +1144,10 @@ int main(int argc, char** argv) {
         if (g_settle) { g_settle = 0; got = 0; dirty = 1; }
         else if (g_has_held) { e = g_held; g_has_held = 0; got = 1; }
         if (g_win_dead) {
+            // the flush must actually render: with no further input events the
+            // loop would skip every frame and the app's close handler (commit
+            // in-progress edits, journal) would never run before the force-quit
+            dirty = 1;
             if (!g_guard) running = 0;
             else {
                 g_quit_asked = 1;
