@@ -21,7 +21,7 @@ SDL_INC="-I$SDL_SRC/include"
 CFLAGS_MFL="-std=c11 -fno-strict-aliasing -fwrapv -w"
 FT_FLAGS="$(pkg-config --cflags freetype2 harfbuzz)"
 FT_LIBS="$(pkg-config --libs freetype2 harfbuzz)"
-SYS_LIBS="-lGL -lm -ldl -lpthread"
+SYS_LIBS="-lGL -lm -ldl -lpthread -lX11"
 BUILD="$ROOT/build"
 mkdir -p "$BUILD"
 
