@@ -798,6 +798,14 @@ static void shot(const char* path, int fbw, int fbh) {
 #include <signal.h>
 static volatile sig_atomic_t g_want_shot;
 static void on_usr1(int s) { (void)s; g_want_shot = 1; }
+// SIGUSR2 raises the window: how a launcher brings an already-open app
+// forward. Extern linkage on purpose — the marker string must survive in
+// the binary so a caller can scan for it before signaling: SIGUSR2's
+// default action is to kill the process, so signaling a build without
+// this handler would murder the app the user has open.
+const char* MDK_RAISE_SUPPORT = "mdk-raise-v1";
+static volatile sig_atomic_t g_want_raise;
+static void on_usr2(int s) { (void)s; g_want_raise = 1; }
 typedef struct { int kind; float x, y, x2, y2; char str[256]; } Action;  // 0 click, 1 type, 2 key, 3 wheel, 4 drag, 5 wait
 static Action g_acts[256];
 static int g_nacts, g_act_i, g_click_phase, g_drag_phase;
@@ -1073,6 +1081,7 @@ int main(int argc, char** argv) {
 #endif
 
     signal(SIGUSR1, on_usr1);
+    if (MDK_RAISE_SUPPORT) signal(SIGUSR2, on_usr2);
     rec_init();
     if (shot_path && g_nacts) shot_frames += 2 * g_nacts + 3;
     int debug_events = getenv("MDK_DEBUG_EVENTS") != NULL;
@@ -1084,6 +1093,12 @@ int main(int argc, char** argv) {
         if (g_fake_mod && frames > g_fake_mod_frame) { g_fake_mod = 0; g_ev_mod = 0; SDL_SetModState(0); }  // a scripted chord lasts one frame
         if (frames >= 1) feed_actions();
         if (g_want_shot) dirty = 1;
+        if (g_want_raise) {
+            g_want_raise = 0;
+            SDL_RestoreWindow(g_win);
+            SDL_RaiseWindow(g_win);
+            dirty = 1;
+        }
         // Idle: a release build sleeps until an event (no wake-ups at all);
         // dev wakes 5x a second to look for a rebuilt module.
 #ifdef MDK_STATIC
