@@ -34,6 +34,7 @@ extern const char *SDL_CreateTemporaryString(const char *string);
 #define STBI_ONLY_GIF
 #define STBI_ONLY_BMP
 #include "stb_image.h"
+#include <X11/Xlib.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -992,6 +993,23 @@ static const char* find_font(void) {
     return "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf";
 }
 
+static unsigned long g_xwin;
+static int g_win_dead;
+static uint64_t g_dead_since;
+static int mdk_x_error(Display *d, XErrorEvent *ev) {
+    char text[256];
+    XGetErrorText(d, ev->error_code, text, sizeof text);
+    fprintf(stderr, "mdk: X error tolerated: %s (opcode %u.%u, resource 0x%lx)\n",
+            text, ev->request_code, ev->minor_code, ev->resourceid);
+    // BadWindow/BadDrawable naming OUR window means the server destroyed it
+    // underneath us (xkill, a WM force-close, xdotool windowclose). SDL drops
+    // DestroyNotify in its X11 dispatch, so no SDL event ever reports it;
+    // this flag is the app's only notice, and the main loop turns it into
+    // the same close flow a graceful close would have started.
+    if (g_xwin && ev->resourceid == g_xwin) g_win_dead = 1;
+    return 0;
+}
+
 int main(int argc, char** argv) {
     g_argc = argc; g_argv = argv;
     const char* app = NULL; const char* title = getenv("MDK_TITLE") ? getenv("MDK_TITLE") : MDK_DEFAULT_TITLE;
@@ -1046,6 +1064,18 @@ int main(int argc, char** argv) {
         if (rc >= 0) return (int)rc;
     }
 #endif
+    // X protocol errors are not fatal at the connection level — only Xlib's
+    // default handler exits the process. Teardown legitimately races window
+    // destruction: SDL dispatches focus-loss grab release and event-mask
+    // updates for windows the server has already destroyed (close button,
+    // WM force-kill, compositor restart). Those operations are semantic
+    // no-ops — the server releases grabs and masks with the window — yet the
+    // default handler exit(1)s mid-teardown. Every mature X toolkit (GTK,
+    // Qt) installs a non-fatal handler for exactly this reason. Ours logs
+    // and continues: strictly more diagnosable than death, the connection
+    // stays valid per the protocol, and mid-run errors keep surfacing on
+    // stderr (and in the suite's per-app run logs) instead of vanishing.
+    XSetErrorHandler(mdk_x_error);
     double t_start = (double)SDL_GetTicksNS();
     if (!SDL_Init(SDL_INIT_VIDEO)) { fprintf(stderr, "mdk: SDL_Init: %s\n", SDL_GetError()); return 1; }
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
@@ -1054,6 +1084,7 @@ int main(int argc, char** argv) {
     SDL_Window* win = SDL_CreateWindow(title, g_ww, g_wh, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
     if (!win) { fprintf(stderr, "mdk: window: %s\n", SDL_GetError()); return 1; }
     g_win = win;
+    g_xwin = (unsigned long)SDL_GetNumberProperty(SDL_GetWindowProperties(win), SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0);
     SDL_StartTextInput(win);
     SDL_GLContext ctx = SDL_GL_CreateContext(win);
     if (!ctx) { fprintf(stderr, "mdk: gl: %s\n", SDL_GetError()); return 1; }
@@ -1112,11 +1143,25 @@ int main(int argc, char** argv) {
         int got;
         if (g_settle) { g_settle = 0; got = 0; dirty = 1; }
         else if (g_has_held) { e = g_held; g_has_held = 0; got = 1; }
+        if (g_win_dead) {
+            if (!g_guard) running = 0;
+            else {
+                g_quit_asked = 1;
+                // A dead window can't show the app's save-modal, so the guard
+                // conversation can never finish: the app gets half a second of
+                // frames to flush what it can (committing in-progress edits
+                // happens on the first one), then the close is forced.
+                uint64_t nowms = SDL_GetTicks();
+                if (!g_dead_since) g_dead_since = nowms;
+                if (nowms - g_dead_since > 500) running = 0;
+            }
+        }
         else got = timeout ? SDL_WaitEventTimeout(&e, timeout) : SDL_PollEvent(&e);  /* -1 = wait forever */
         while (got) {
             if (must_wait(&e)) { g_held = e; g_has_held = 1; break; }
             switch (e.type) {
             case SDL_EVENT_QUIT: if (g_guard) g_quit_asked = 1; else running = 0; break;
+            case SDL_EVENT_WINDOW_DESTROYED: if (g_guard) g_quit_asked = 1; else running = 0; break;
             case SDL_EVENT_MOUSE_MOTION: g_mx = e.motion.x; g_my = e.motion.y; break;
             case SDL_EVENT_MOUSE_BUTTON_DOWN: g_frame_input = 1; g_frame_mod = g_ev_mod;
                 if (e.button.button == 1) { g_mdown = 1; g_mpressed = 1; g_mx = e.button.x; g_my = e.button.y; g_px = g_mx; g_py = g_my; }
@@ -1190,7 +1235,11 @@ int main(int argc, char** argv) {
         el_swap();
         g_frame();
         draw_err();
-        gl_draw(fbw, fbh, g_clear);
+        // On a dead window the app logic still runs (a guarded close needs
+        // its flush frames), but nothing may touch the drawable: llvmpipe
+        // rasterizes on worker threads into memory whose backing died with
+        // the window, and one draw is a segfault, not an X error.
+        if (!g_win_dead) gl_draw(fbw, fbh, g_clear);
         double c1 = (double)SDL_GetTicksNS();
         cpu_acc += (c1 - c0) / 1e6; cpu_n++;
         if (frames == 0 && stats) fprintf(stderr, "mdk: first frame %.1f ms after start, %d instances\n", (c1 - t_start) / 1e6, g_ninst);
@@ -1228,8 +1277,14 @@ int main(int argc, char** argv) {
         if (stats && cpu_n == 120) { fprintf(stderr, "mdk: frame cpu %.2f ms avg, %d instances\n", cpu_acc / cpu_n, g_ninst); cpu_acc = 0; cpu_n = 0; }
     }
     if (bench_frames && cpu_n) fprintf(stderr, "mdk: bench %d frames, cpu %.2f ms/frame, %d instances\n", frames, cpu_acc / cpu_n, g_ninst);
-    SDL_GL_DestroyContext(ctx);
-    SDL_DestroyWindow(win);
-    SDL_Quit();
+    if (!g_win_dead) {
+        SDL_GL_DestroyContext(ctx);
+        SDL_DestroyWindow(win);
+        SDL_Quit();
+    }
+    // g_win_dead: the server already destroyed the window underneath us.
+    // SDL_DestroyWindow would deadlock in X11_HideWindow (XIfEvent waits for
+    // an UnmapNotify a dead window never sends), and every other teardown
+    // request is a no-op against it. Process exit reclaims everything.
     return 0;
 }
